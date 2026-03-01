@@ -1,0 +1,1322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>患者留存率分析看板 - 科室视角</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        hospital: {
+                            50: '#f5f3ff',
+                            100: '#ede9fe',
+                            200: '#ddd6fe',
+                            300: '#c4b5fd',
+                            400: '#a78bfa',
+                            500: '#8b5cf6',
+                            600: '#7c3aed',
+                            700: '#6d28d9',
+                            800: '#5b21b6',
+                            900: '#4c1d95',
+                        },
+                        medical: {
+                            primary: '#6d28d9',
+                            secondary: '#06b6d4',
+                            success: '#10b981',
+                            warning: '#f59e0b',
+                            danger: '#ef4444',
+                            dark: '#1e1b4b'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Noto Sans SC', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Noto Sans SC', sans-serif;
+            background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+        }
+        .metric-card {
+            transition: all 0.3s ease;
+        }
+        .metric-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px -5px rgba(109, 40, 217, 0.15);
+        }
+        .nav-item {
+            position: relative;
+            transition: all 0.2s ease;
+        }
+        .nav-item.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, #6d28d9, #8b5cf6);
+            border-radius: 2px;
+        }
+        .trend-up { color: #10b981; }
+        .trend-down { color: #ef4444; }
+        .doctor-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 14px;
+        }
+        .tab-btn {
+            transition: all 0.2s ease;
+        }
+        .tab-btn.active {
+            background: linear-gradient(135deg, #6d28d9, #7c3aed);
+            color: white;
+        }
+        .insight-tag {
+            animation: fadeIn 0.5s ease;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .doctor-row:hover {
+            background: linear-gradient(90deg, rgba(109, 40, 217, 0.05), transparent);
+        }
+        .heatmap-cell {
+            transition: all 0.2s ease;
+        }
+        .heatmap-cell:hover {
+            transform: scale(1.05);
+            z-index: 10;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+        .date-input {
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            padding: 6px 12px;
+            font-size: 14px;
+        }
+        .date-input:focus {
+            outline: none;
+            border-color: #7c3aed;
+            ring: 2px solid rgba(124, 58, 237, 0.2);
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+    <!-- Header -->
+    <header class="bg-white border-b border-gray-200 sticky top-0 z-50">
+        <div class="px-6 py-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <div class="w-10 h-10 bg-gradient-to-br from-hospital-600 to-hospital-800 rounded-xl flex items-center justify-center text-white font-bold">
+                        <i class="fas fa-hospital"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold text-gray-900">患者留存率分析看板</h1>
+                        <p class="text-sm text-gray-500">中医科 | 患者视角专项分析</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <!-- Global Time Filter -->
+                    <div class="flex items-center gap-2 bg-gray-50 rounded-lg p-2">
+                        <span class="text-sm text-gray-600">时间范围：</span>
+                        <input type="date" class="date-input" value="2024-01-01" id="startDate">
+                        <span class="text-gray-400">至</span>
+                        <input type="date" class="date-input" value="2024-12-31" id="endDate">
+                        <button class="px-3 py-1.5 text-sm bg-hospital-600 text-white rounded-md hover:bg-hospital-700 transition">
+                            <i class="fas fa-sync-alt mr-1"></i>更新
+                        </button>
+                    </div>
+                    <button class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-gray-600 hover:bg-gray-200 transition">
+                        <i class="fas fa-bell"></i>
+                    </button>
+                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-hospital-500 to-hospital-700 flex items-center justify-center text-white font-medium">
+                        李
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- Navigation -->
+        <nav class="px-6 border-t border-gray-100">
+            <div class="flex gap-8">
+                <button class="nav-item active py-3 text-sm font-medium text-hospital-700" onclick="switchTab('overview')">
+                    <i class="fas fa-chart-pie mr-2"></i>科室总览
+                </button>
+                <button class="nav-item py-3 text-sm font-medium text-gray-600 hover:text-hospital-600" onclick="switchTab('doctors')">
+                    <i class="fas fa-user-md mr-2"></i>医生分析
+                </button>
+                <button class="nav-item py-3 text-sm font-medium text-gray-600 hover:text-hospital-600" onclick="switchTab('patients')">
+                    <i class="fas fa-users mr-2"></i>患者洞察
+                </button>
+                <button class="nav-item py-3 text-sm font-medium text-gray-600 hover:text-hospital-600" onclick="switchTab('actions')">
+                    <i class="fas fa-lightbulb mr-2"></i>行动建议
+                </button>
+            </div>
+        </nav>
+    </header>
+
+    <!-- Main Content -->
+    <main class="p-6">
+        <!-- Overview Tab -->
+        <div id="overview-tab" class="tab-content">
+            <!-- KPI Cards -->
+            <div class="grid grid-cols-4 gap-4 mb-6">
+                <div class="glass-card rounded-2xl p-5 metric-card">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-sm text-gray-500 mb-1">T+1月患者留存率</p>
+                            <p class="text-3xl font-bold text-gray-900">42.8%</p>
+                            <div class="flex items-center gap-1 mt-2">
+                                <i class="fas fa-arrow-up text-xs trend-up"></i>
+                                <span class="text-sm trend-up font-medium">+3.2%</span>
+                                <span class="text-xs text-gray-400">同比去年</span>
+                            </div>
+                        </div>
+                        <div class="w-12 h-12 bg-hospital-50 rounded-xl flex items-center justify-center">
+                            <i class="fas fa-user-check text-hospital-600 text-xl"></i>
+                        </div>
+                    </div>
+                    <div class="mt-4">
+                        <div class="flex justify-between text-xs text-gray-500 mb-1">
+                            <span>去年: 39.6%</span>
+                            <span>目标: 45%</span>
+                        </div>
+                        <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                            <div class="h-full bg-gradient-to-r from-hospital-500 to-hospital-600 rounded-full" style="width: 95%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 metric-card">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-sm text-gray-500 mb-1">T+6月患者留存率</p>
+                            <p class="text-3xl font-bold text-gray-900">28.5%</p>
+                            <div class="flex items-center gap-1 mt-2">
+                                <i class="fas fa-arrow-up text-xs trend-up"></i>
+                                <span class="text-sm trend-up font-medium">+1.8%</span>
+                                <span class="text-xs text-gray-400">同比去年</span>
+                            </div>
+                        </div>
+                        <div class="w-12 h-12 bg-cyan-50 rounded-xl flex items-center justify-center">
+                            <i class="fas fa-calendar-check text-cyan-600 text-xl"></i>
+                        </div>
+                    </div>
+                    <div class="mt-4">
+                        <div class="flex justify-between text-xs text-gray-500 mb-1">
+                            <span>去年: 26.7%</span>
+                            <span>目标: 30%</span>
+                        </div>
+                        <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                            <div class="h-full bg-gradient-to-r from-cyan-500 to-cyan-600 rounded-full" style="width: 95%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 metric-card">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-sm text-gray-500 mb-1">T+9月患者留存率</p>
+                            <p class="text-3xl font-bold text-gray-900">22.3%</p>
+                            <div class="flex items-center gap-1 mt-2">
+                                <i class="fas fa-arrow-down text-xs trend-down"></i>
+                                <span class="text-sm trend-down font-medium">-0.5%</span>
+                                <span class="text-xs text-gray-400">同比去年</span>
+                            </div>
+                        </div>
+                        <div class="w-12 h-12 bg-amber-50 rounded-xl flex items-center justify-center">
+                            <i class="fas fa-history text-amber-600 text-xl"></i>
+                        </div>
+                    </div>
+                    <div class="mt-4">
+                        <div class="flex justify-between text-xs text-gray-500 mb-1">
+                            <span>去年: 22.8%</span>
+                            <span>目标: 25%</span>
+                        </div>
+                        <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                            <div class="h-full bg-gradient-to-r from-amber-500 to-amber-600 rounded-full" style="width: 89%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 metric-card">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-sm text-gray-500 mb-1">老患者占比</p>
+                            <p class="text-3xl font-bold text-gray-900">56.3%</p>
+                            <div class="flex items-center gap-1 mt-2">
+                                <i class="fas fa-arrow-up text-xs trend-up"></i>
+                                <span class="text-sm trend-up font-medium">+4.2%</span>
+                                <span class="text-xs text-gray-400">同比去年</span>
+                            </div>
+                        </div>
+                        <div class="w-12 h-12 bg-emerald-50 rounded-xl flex items-center justify-center">
+                            <i class="fas fa-heart text-emerald-600 text-xl"></i>
+                        </div>
+                    </div>
+                    <div class="mt-4">
+                        <div class="flex justify-between text-xs text-gray-500 mb-1">
+                            <span>去年: 52.1%</span>
+                            <span>新患者占比: 43.7%</span>
+                        </div>
+                        <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                            <div class="h-full bg-gradient-to-r from-emerald-500 to-emerald-600 rounded-full" style="width: 56.3%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Retention Trend Chart with Slicer -->
+            <div class="glass-card rounded-2xl p-5 mb-6">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-gray-900">患者留存率长期趋势</h3>
+                        <p class="text-sm text-gray-500">T+1月至T+12月留存率对比 · 分年度</p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <label class="text-sm text-gray-600">选择对象：</label>
+                        <select class="px-3 py-1.5 text-sm bg-white border border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-hospital-500" id="doctorSlicer" onchange="updateTrendChart()">
+                            <option value="all">科室整体</option>
+                            <option value="zhang">张主任</option>
+                            <option value="li">李副主任</option>
+                            <option value="wang">王医师</option>
+                            <option value="chen">陈医师</option>
+                            <option value="liu">刘医师</option>
+                        </select>
+                    </div>
+                </div>
+                <canvas id="retentionTrendChart" height="120"></canvas>
+            </div>
+
+            <!-- Key Insights -->
+            <div class="glass-card rounded-2xl p-5">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-gray-900">科室关键洞察</h3>
+                        <p class="text-sm text-gray-500">基于当前时间范围的AI分析</p>
+                    </div>
+                    <span class="px-2 py-1 bg-gradient-to-r from-hospital-500 to-cyan-500 text-white text-xs rounded-full">AI</span>
+                </div>
+                <div class="grid grid-cols-3 gap-4">
+                    <div class="insight-tag p-4 bg-gradient-to-r from-emerald-50 to-emerald-100 border border-emerald-200 rounded-xl">
+                        <div class="flex items-start gap-2">
+                            <i class="fas fa-check-circle text-emerald-600 mt-0.5"></i>
+                            <div>
+                                <p class="text-sm font-medium text-emerald-800">短期留存持续改善</p>
+                                <p class="text-xs text-emerald-600 mt-1">T+1月留存率同比提升3.2%，主要得益于优化了初诊患者的随访流程，首月复诊提醒覆盖率提升至92%。</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="insight-tag p-4 bg-gradient-to-r from-amber-50 to-amber-100 border border-amber-200 rounded-xl">
+                        <div class="flex items-start gap-2">
+                            <i class="fas fa-exclamation-triangle text-amber-600 mt-0.5"></i>
+                            <div>
+                                <p class="text-sm font-medium text-amber-800">中长期留存需关注</p>
+                                <p class="text-xs text-amber-600 mt-1">T+9月留存率同比下降0.5%，患者随访在6个月后出现断层，建议增加中长期健康管理服务。</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="insight-tag p-4 bg-gradient-to-r from-hospital-50 to-hospital-100 border border-hospital-200 rounded-xl">
+                        <div class="flex items-start gap-2">
+                            <i class="fas fa-chart-line text-hospital-600 mt-0.5"></i>
+                            <div>
+                                <p class="text-sm font-medium text-hospital-800">老患者粘性增强</p>
+                                <p class="text-xs text-hospital-600 mt-1">老患者占比提升至56.3%，同比+4.2%，说明科室在患者关系维护方面取得成效，有利于稳定收入。</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Doctors Tab -->
+        <div id="doctors-tab" class="tab-content hidden">
+            <!-- Doctor Rankings -->
+            <div class="glass-card rounded-2xl p-5 mb-6">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-gray-900">医生留存率排行榜</h3>
+                        <p class="text-sm text-gray-500">按T+1月留存率排序 · 含同比变化</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button class="px-3 py-1.5 text-sm bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200">导出报表</button>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full">
+                        <thead>
+                            <tr class="border-b border-gray-100">
+                                <th class="text-left py-3 px-2 text-sm font-medium text-gray-500">排名</th>
+                                <th class="text-left py-3 px-2 text-sm font-medium text-gray-500">医生</th>
+                                <th class="text-left py-3 px-2 text-sm font-medium text-gray-500">职称</th>
+                                <th class="text-center py-3 px-2 text-sm font-medium text-gray-500">门诊量</th>
+                                <th class="text-center py-3 px-2 text-sm font-medium text-gray-500">T+1月留存</th>
+                                <th class="text-center py-3 px-2 text-sm font-medium text-gray-500">同比变化</th>
+                                <th class="text-center py-3 px-2 text-sm font-medium text-gray-500">T+6月留存</th>
+                                <th class="text-center py-3 px-2 text-sm font-medium text-gray-500">同比变化</th>
+                                <th class="text-center py-3 px-2 text-sm font-medium text-gray-500">老患者占比</th>
+                                <th class="text-center py-3 px-2 text-sm font-medium text-gray-500">ARPU</th>
+                                <th class="text-center py-3 px-2 text-sm font-medium text-gray-500">预约抢手度</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr class="doctor-row border-b border-gray-50 cursor-pointer transition">
+                                <td class="py-3 px-2"><span class="w-6 h-6 bg-gradient-to-br from-amber-400 to-amber-500 text-white rounded-full flex items-center justify-center text-xs font-bold">1</span></td>
+                                <td class="py-3 px-2">
+                                    <div class="flex items-center gap-3">
+                                        <div class="doctor-avatar bg-gradient-to-br from-hospital-500 to-hospital-700 text-white">张</div>
+                                        <span class="font-medium">张主任</span>
+                                    </div>
+                                </td>
+                                <td class="py-3 px-2 text-sm text-gray-600">主任医师</td>
+                                <td class="py-3 px-2 text-center font-medium">1,256</td>
+                                <td class="py-3 px-2 text-center"><span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-medium">58.2%</span></td>
+                                <td class="py-3 px-2 text-center"><span class="text-emerald-600 text-sm font-medium">+5.2% <i class="fas fa-arrow-up text-xs"></i></span></td>
+                                <td class="py-3 px-2 text-center"><span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-medium">44.5%</span></td>
+                                <td class="py-3 px-2 text-center"><span class="text-emerald-600 text-sm font-medium">+3.8% <i class="fas fa-arrow-up text-xs"></i></span></td>
+                                <td class="py-3 px-2 text-center text-sm">68.5%</td>
+                                <td class="py-3 px-2 text-center text-sm font-medium">¥1,856</td>
+                                <td class="py-3 px-2 text-center">
+                                    <div class="flex items-center justify-center gap-1">
+                                        <div class="w-16 h-2 bg-gray-100 rounded-full overflow-hidden">
+                                            <div class="h-full bg-gradient-to-r from-red-400 to-red-500 rounded-full" style="width: 95%"></div>
+                                        </div>
+                                        <span class="text-xs text-red-500 font-medium">极热</span>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr class="doctor-row border-b border-gray-50 cursor-pointer transition">
+                                <td class="py-3 px-2"><span class="w-6 h-6 bg-gradient-to-br from-gray-300 to-gray-400 text-white rounded-full flex items-center justify-center text-xs font-bold">2</span></td>
+                                <td class="py-3 px-2">
+                                    <div class="flex items-center gap-3">
+                                        <div class="doctor-avatar bg-gradient-to-br from-cyan-500 to-cyan-700 text-white">李</div>
+                                        <span class="font-medium">李副主任</span>
+                                    </div>
+                                </td>
+                                <td class="py-3 px-2 text-sm text-gray-600">副主任医师</td>
+                                <td class="py-3 px-2 text-center font-medium">986</td>
+                                <td class="py-3 px-2 text-center"><span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-medium">54.6%</span></td>
+                                <td class="py-3 px-2 text-center"><span class="text-emerald-600 text-sm font-medium">+2.1% <i class="fas fa-arrow-up text-xs"></i></span></td>
+                                <td class="py-3 px-2 text-center"><span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-medium">41.2%</span></td>
+                                <td class="py-3 px-2 text-center"><span class="text-emerald-600 text-sm font-medium">+1.5% <i class="fas fa-arrow-up text-xs"></i></span></td>
+                                <td class="py-3 px-2 text-center text-sm">62.3%</td>
+                                <td class="py-3 px-2 text-center text-sm font-medium">¥1,624</td>
+                                <td class="py-3 px-2 text-center">
+                                    <div class="flex items-center justify-center gap-1">
+                                        <div class="w-16 h-2 bg-gray-100 rounded-full overflow-hidden">
+                                            <div class="h-full bg-gradient-to-r from-orange-400 to-orange-500 rounded-full" style="width: 78%"></div>
+                                        </div>
+                                        <span class="text-xs text-orange-500 font-medium">热门</span>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr class="doctor-row border-b border-gray-50 cursor-pointer transition">
+                                <td class="py-3 px-2"><span class="w-6 h-6 bg-gradient-to-br from-orange-400 to-orange-600 text-white rounded-full flex items-center justify-center text-xs font-bold">3</span></td>
+                                <td class="py-3 px-2">
+                                    <div class="flex items-center gap-3">
+                                        <div class="doctor-avatar bg-gradient-to-br from-amber-500 to-amber-700 text-white">王</div>
+                                        <span class="font-medium">王医师</span>
+                                    </div>
+                                </td>
+                                <td class="py-3 px-2 text-sm text-gray-600">主治医师</td>
+                                <td class="py-3 px-2 text-center font-medium">1,128</td>
+                                <td class="py-3 px-2 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded-full text-xs font-medium">48.3%</span></td>
+                                <td class="py-3 px-2 text-center"><span class="text-emerald-600 text-sm font-medium">+1.2% <i class="fas fa-arrow-up text-xs"></i></span></td>
+                                <td class="py-3 px-2 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded-full text-xs font-medium">35.8%</span></td>
+                                <td class="py-3 px-2 text-center"><span class="text-gray-500 text-sm font-medium">-0.3% <i class="fas fa-minus text-xs"></i></span></td>
+                                <td class="py-3 px-2 text-center text-sm">54.2%</td>
+                                <td class="py-3 px-2 text-center text-sm font-medium">¥1,432</td>
+                                <td class="py-3 px-2 text-center">
+                                    <div class="flex items-center justify-center gap-1">
+                                        <div class="w-16 h-2 bg-gray-100 rounded-full overflow-hidden">
+                                            <div class="h-full bg-gradient-to-r from-yellow-400 to-yellow-500 rounded-full" style="width: 65%"></div>
+                                        </div>
+                                        <span class="text-xs text-yellow-600 font-medium">一般</span>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr class="doctor-row border-b border-gray-50 cursor-pointer transition">
+                                <td class="py-3 px-2"><span class="w-6 h-6 bg-gray-200 text-gray-600 rounded-full flex items-center justify-center text-xs font-bold">4</span></td>
+                                <td class="py-3 px-2">
+                                    <div class="flex items-center gap-3">
+                                        <div class="doctor-avatar bg-gradient-to-br from-gray-400 to-gray-600 text-white">陈</div>
+                                        <span class="font-medium">陈医师</span>
+                                    </div>
+                                </td>
+                                <td class="py-3 px-2 text-sm text-gray-600">主治医师</td>
+                                <td class="py-3 px-2 text-center font-medium">892</td>
+                                <td class="py-3 px-2 text-center"><span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs font-medium">38.5%</span></td>
+                                <td class="py-3 px-2 text-center"><span class="text-red-500 text-sm font-medium">-4.2% <i class="fas fa-arrow-down text-xs"></i></span></td>
+                                <td class="py-3 px-2 text-center"><span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs font-medium">26.4%</span></td>
+                                <td class="py-3 px-2 text-center"><span class="text-red-500 text-sm font-medium">-5.1% <i class="fas fa-arrow-down text-xs"></i></span></td>
+                                <td class="py-3 px-2 text-center text-sm">45.8%</td>
+                                <td class="py-3 px-2 text-center text-sm font-medium">¥1,186</td>
+                                <td class="py-3 px-2 text-center">
+                                    <div class="flex items-center justify-center gap-1">
+                                        <div class="w-16 h-2 bg-gray-100 rounded-full overflow-hidden">
+                                            <div class="h-full bg-gradient-to-r from-green-400 to-green-500 rounded-full" style="width: 45%"></div>
+                                        </div>
+                                        <span class="text-xs text-green-600 font-medium">充裕</span>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr class="doctor-row cursor-pointer transition">
+                                <td class="py-3 px-2"><span class="w-6 h-6 bg-gray-200 text-gray-600 rounded-full flex items-center justify-center text-xs font-bold">5</span></td>
+                                <td class="py-3 px-2">
+                                    <div class="flex items-center gap-3">
+                                        <div class="doctor-avatar bg-gradient-to-br from-pink-400 to-pink-600 text-white">刘</div>
+                                        <span class="font-medium">刘医师</span>
+                                    </div>
+                                </td>
+                                <td class="py-3 px-2 text-sm text-gray-600">住院医师</td>
+                                <td class="py-3 px-2 text-center font-medium">756</td>
+                                <td class="py-3 px-2 text-center"><span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-medium">32.8%</span></td>
+                                <td class="py-3 px-2 text-center"><span class="text-red-500 text-sm font-medium">-6.5% <i class="fas fa-arrow-down text-xs"></i></span></td>
+                                <td class="py-3 px-2 text-center"><span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-medium">22.1%</span></td>
+                                <td class="py-3 px-2 text-center"><span class="text-red-500 text-sm font-medium">-7.2% <i class="fas fa-arrow-down text-xs"></i></span></td>
+                                <td class="py-3 px-2 text-center text-sm">38.5%</td>
+                                <td class="py-3 px-2 text-center text-sm font-medium">¥986</td>
+                                <td class="py-3 px-2 text-center">
+                                    <div class="flex items-center justify-center gap-1">
+                                        <div class="w-16 h-2 bg-gray-100 rounded-full overflow-hidden">
+                                            <div class="h-full bg-gradient-to-r from-green-400 to-green-500 rounded-full" style="width: 35%"></div>
+                                        </div>
+                                        <span class="text-xs text-green-600 font-medium">充裕</span>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Radar Chart Comparison -->
+            <div class="glass-card rounded-2xl p-5 mb-6">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-gray-900">医生综合能力雷达图</h3>
+                        <p class="text-sm text-gray-500">多维度对比 · 可筛选医生类型</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-sm text-gray-600">医生类型：</span>
+                        <select class="px-3 py-1.5 text-sm bg-white border border-gray-200 rounded-md" onchange="updateRadarChart()">
+                            <option value="all">全部医生</option>
+                            <option value="high">高留存医生</option>
+                            <option value="middle">中留存医生</option>
+                            <option value="low">低留存医生</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-6">
+                    <canvas id="doctorRadarChart" height="280"></canvas>
+                    <div class="space-y-3">
+                        <h4 class="font-medium text-gray-900">图例说明</h4>
+                        <div class="space-y-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-3 h-3 rounded-full bg-hospital-500"></span>
+                                <span class="text-sm text-gray-600">张主任（标杆医生）</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="w-3 h-3 rounded-full bg-cyan-500"></span>
+                                <span class="text-sm text-gray-600">李副主任</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="w-3 h-3 rounded-full bg-amber-500"></span>
+                                <span class="text-sm text-gray-600">王医师（平均水平）</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="w-3 h-3 rounded-full bg-red-400"></span>
+                                <span class="text-sm text-gray-600">陈医师（需关注）</span>
+                            </div>
+                        </div>
+                        <div class="mt-4 p-3 bg-gray-50 rounded-lg">
+                            <p class="text-xs text-gray-500">雷达图维度说明：</p>
+                            <ul class="mt-1 text-xs text-gray-600 space-y-1">
+                                <li>• 门诊量：月均接诊患者数</li>
+                                <li>• T+1留存：1个月内复诊率</li>
+                                <li>• T+6留存：6个月内复诊率</li>
+                                <li>• 接诊效率：日均接诊时长</li>
+                                <li>• 老患者占比：复诊患者比例</li>
+                                <li>• ARPU：患者人均消费</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Retention Change Analysis -->
+            <div class="grid grid-cols-2 gap-4">
+                <!-- Rising Stars -->
+                <div class="glass-card rounded-2xl p-5">
+                    <div class="flex items-center gap-2 mb-4">
+                        <div class="w-8 h-8 bg-emerald-100 rounded-lg flex items-center justify-center">
+                            <i class="fas fa-arrow-trend-up text-emerald-600"></i>
+                        </div>
+                        <h3 class="font-bold text-gray-900">留存上升明星医生</h3>
+                    </div>
+                    <div class="space-y-4">
+                        <div class="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
+                            <div class="flex items-center justify-between mb-2">
+                                <div class="flex items-center gap-2">
+                                    <div class="doctor-avatar bg-gradient-to-br from-hospital-500 to-hospital-700 text-white w-8 h-8 text-xs">张</div>
+                                    <span class="font-medium">张主任</span>
+                                </div>
+                                <span class="text-emerald-600 font-bold text-sm">+5.2% <i class="fas fa-arrow-up"></i></span>
+                            </div>
+                            <p class="text-xs text-gray-600"><strong>原因分析：</strong></p>
+                            <ul class="text-xs text-gray-500 mt-1 space-y-1">
+                                <li>• 新增专病门诊（脾胃病），针对性更强</li>
+                                <li>• 延长接诊时间至25分钟，患者满意度提升</li>
+                                <li>• 建立患者微信群，定期推送健康资讯</li>
+                            </ul>
+                        </div>
+                        <div class="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
+                            <div class="flex items-center justify-between mb-2">
+                                <div class="flex items-center gap-2">
+                                    <div class="doctor-avatar bg-gradient-to-br from-cyan-500 to-cyan-700 text-white w-8 h-8 text-xs">李</div>
+                                    <span class="font-medium">李副主任</span>
+                                </div>
+                                <span class="text-emerald-600 font-bold text-sm">+2.1% <i class="fas fa-arrow-up"></i></span>
+                            </div>
+                            <p class="text-xs text-gray-600"><strong>原因分析：</strong></p>
+                            <ul class="text-xs text-gray-500 mt-1 space-y-1">
+                                <li>• 失眠症专病治疗口碑提升，转介绍增加</li>
+                                <li>• 优化预约管理，减少患者等待时间</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Declining Alerts -->
+                <div class="glass-card rounded-2xl p-5">
+                    <div class="flex items-center gap-2 mb-4">
+                        <div class="w-8 h-8 bg-red-100 rounded-lg flex items-center justify-center">
+                            <i class="fas fa-arrow-trend-down text-red-600"></i>
+                        </div>
+                        <h3 class="font-bold text-gray-900">留存下降预警医生</h3>
+                    </div>
+                    <div class="space-y-4">
+                        <div class="p-3 bg-red-50 rounded-xl border border-red-200">
+                            <div class="flex items-center justify-between mb-2">
+                                <div class="flex items-center gap-2">
+                                    <div class="doctor-avatar bg-gradient-to-br from-gray-400 to-gray-600 text-white w-8 h-8 text-xs">陈</div>
+                                    <span class="font-medium">陈医师</span>
+                                </div>
+                                <span class="text-red-500 font-bold text-sm">-4.2% <i class="fas fa-arrow-down"></i></span>
+                            </div>
+                            <p class="text-xs text-gray-600"><strong>原因分析：</strong></p>
+                            <ul class="text-xs text-gray-500 mt-1 space-y-1">
+                                <li>• <span class="text-red-500 font-medium">门诊班次减少</span>：从每周5天减至4天，患者流失</li>
+                                <li>• <span class="text-red-500 font-medium">颈腰椎病种患者减少</span>：同比下降18%，受季节影响</li>
+                                <li>• 预约抢手度较低，患者信任度待提升</li>
+                            </ul>
+                        </div>
+                        <div class="p-3 bg-red-50 rounded-xl border border-red-200">
+                            <div class="flex items-center justify-between mb-2">
+                                <div class="flex items-center gap-2">
+                                    <div class="doctor-avatar bg-gradient-to-br from-pink-400 to-pink-600 text-white w-8 h-8 text-xs">刘</div>
+                                    <span class="font-medium">刘医师</span>
+                                </div>
+                                <span class="text-red-500 font-bold text-sm">-6.5% <i class="fas fa-arrow-down"></i></span>
+                            </div>
+                            <p class="text-xs text-gray-600"><strong>原因分析：</strong></p>
+                            <ul class="text-xs text-gray-500 mt-1 space-y-1">
+                                <li>• <span class="text-red-500 font-medium">新患者占比过高</span>（61.5%），老患者维护不足</li>
+                                <li>• <span class="text-red-500 font-medium">皮肤病种复诊率低</span>：季节性波动明显</li>
+                                <li>• 临床经验相对较少，患者信任度待建立</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Patients Tab -->
+        <div id="patients-tab" class="tab-content hidden">
+            <!-- Patient Segments -->
+            <div class="glass-card rounded-2xl p-5 mb-6">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-gray-900">患者分层结构</h3>
+                        <p class="text-sm text-gray-500">按就诊频次和ARPU分层 · 同比变化</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-4 gap-4">
+                    <div class="bg-gradient-to-br from-hospital-500 to-hospital-700 rounded-2xl p-5 text-white">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-hospital-100 text-sm">高价值患者</span>
+                            <i class="fas fa-crown text-hospital-200"></i>
+                        </div>
+                        <p class="text-3xl font-bold">18.5%</p>
+                        <p class="text-sm text-hospital-100 mt-1">同比 +2.8% <i class="fas fa-arrow-up"></i></p>
+                        <div class="mt-4 pt-4 border-t border-hospital-400">
+                            <p class="text-xs text-hospital-100">主要特征：</p>
+                            <ul class="text-xs text-hospital-50 mt-1 space-y-1">
+                                <li>• ARPU &gt; ¥2000，年就诊&gt;6次</li>
+                                <li>• 主要病种：脾胃病、失眠症</li>
+                                <li>• 常看医生：张主任(52%)、李副主任(28%)</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-cyan-500 to-cyan-700 rounded-2xl p-5 text-white">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-cyan-100 text-sm">稳定患者</span>
+                            <i class="fas fa-heart text-cyan-200"></i>
+                        </div>
+                        <p class="text-3xl font-bold">35.2%</p>
+                        <p class="text-sm text-cyan-100 mt-1">同比 +1.5% <i class="fas fa-arrow-up"></i></p>
+                        <div class="mt-4 pt-4 border-t border-cyan-400">
+                            <p class="text-xs text-cyan-100">主要特征：</p>
+                            <ul class="text-xs text-cyan-50 mt-1 space-y-1">
+                                <li>• ARPU ¥1000-2000，年就诊3-6次</li>
+                                <li>• 主要病种：颈腰椎、妇科病</li>
+                                <li>• 常看医生：分布均匀</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-amber-500 to-amber-700 rounded-2xl p-5 text-white">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-amber-100 text-sm">潜力患者</span>
+                            <i class="fas fa-seedling text-amber-200"></i>
+                        </div>
+                        <p class="text-3xl font-bold">28.3%</p>
+                        <p class="text-sm text-amber-100 mt-1">同比 -1.2% <i class="fas fa-arrow-down"></i></p>
+                        <div class="mt-4 pt-4 border-t border-amber-400">
+                            <p class="text-xs text-amber-100">主要特征：</p>
+                            <ul class="text-xs text-amber-50 mt-1 space-y-1">
+                                <li>• ARPU ¥500-1000，年就诊2-3次</li>
+                                <li>• 主要病种：皮肤病、慢性病</li>
+                                <li>• 常看医生：年轻医生占比高</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-gray-500 to-gray-700 rounded-2xl p-5 text-white">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-gray-200 text-sm">流失风险</span>
+                            <i class="fas fa-exclamation-triangle text-gray-300"></i>
+                        </div>
+                        <p class="text-3xl font-bold">18.0%</p>
+                        <p class="text-sm text-gray-300 mt-1">同比 -3.1% <i class="fas fa-arrow-down"></i></p>
+                        <div class="mt-4 pt-4 border-t border-gray-500">
+                            <p class="text-xs text-gray-300">主要特征：</p>
+                            <ul class="text-xs text-gray-100 mt-1 space-y-1">
+                                <li>• ARPU &lt; ¥500，年就诊1次</li>
+                                <li>• 主要病种：急性病、体检异常</li>
+                                <li>• 常看医生：不固定，随机性强</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Patient Segment Detail Analysis -->
+                <div class="mt-6 pt-6 border-t border-gray-100">
+                    <h4 class="font-medium text-gray-900 mb-4">患者分层 × 病种交叉分析</h4>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead>
+                                <tr class="border-b border-gray-100">
+                                    <th class="text-left py-2 px-3 text-gray-500">患者类型</th>
+                                    <th class="text-center py-2 px-3 text-gray-500">脾胃病</th>
+                                    <th class="text-center py-2 px-3 text-gray-500">失眠症</th>
+                                    <th class="text-center py-2 px-3 text-gray-500">颈腰椎</th>
+                                    <th class="text-center py-2 px-3 text-gray-500">皮肤病</th>
+                                    <th class="text-center py-2 px-3 text-gray-500">妇科病</th>
+                                    <th class="text-center py-2 px-3 text-gray-500">慢性病</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr class="border-b border-gray-50">
+                                    <td class="py-2 px-3 font-medium text-hospital-700">高价值患者</td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs">35%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs">28%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">18%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-gray-100 text-gray-600 rounded text-xs">8%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">7%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-gray-100 text-gray-600 rounded text-xs">4%</span></td>
+                                </tr>
+                                <tr class="border-b border-gray-50">
+                                    <td class="py-2 px-3 font-medium text-cyan-700">稳定患者</td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">22%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">15%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs">32%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">12%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs">14%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">5%</span></td>
+                                </tr>
+                                <tr class="border-b border-gray-50">
+                                    <td class="py-2 px-3 font-medium text-amber-700">潜力患者</td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-gray-100 text-gray-600 rounded text-xs">12%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">18%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">15%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs">28%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">16%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">11%</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="py-2 px-3 font-medium text-gray-600">流失风险</td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-gray-100 text-gray-600 rounded text-xs">8%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-gray-100 text-gray-600 rounded text-xs">12%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-gray-100 text-gray-600 rounded text-xs">10%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">22%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">25%</span></td>
+                                    <td class="py-2 px-3 text-center"><span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs">23%</span></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-2"><i class="fas fa-info-circle mr-1"></i>表格数值表示该患者类型中各病种的占比，绿色表示高占比机会点</p>
+                </div>
+            </div>
+
+            <!-- Disease Retention Heatmap -->
+            <div class="glass-card rounded-2xl p-5 mb-6">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-gray-900">病种留存热力图</h3>
+                        <p class="text-sm text-gray-500">不同病种T+1月、T+6月留存率对比</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-6">
+                    <div>
+                        <h4 class="text-sm font-medium text-gray-600 mb-3">T+1月留存率</h4>
+                        <div class="space-y-3">
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">脾胃病</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-emerald-400 to-emerald-500 flex items-center justify-center text-white text-xs font-medium" style="width: 52%">52%</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">失眠症</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-hospital-400 to-hospital-500 flex items-center justify-center text-white text-xs font-medium" style="width: 48%">48%</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">颈腰椎</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-hospital-500 to-hospital-600 flex items-center justify-center text-white text-xs font-medium" style="width: 45%">45%</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">皮肤病</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-cyan-400 to-cyan-500 flex items-center justify-center text-white text-xs font-medium" style="width: 42%">42%</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">妇科病</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-amber-400 to-amber-500 flex items-center justify-center text-white text-xs font-medium" style="width: 38%">38%</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">慢性病</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-orange-400 to-orange-500 flex items-center justify-center text-white text-xs font-medium" style="width: 35%">35%</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <h4 class="text-sm font-medium text-gray-600 mb-3">T+6月留存率</h4>
+                        <div class="space-y-3">
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">脾胃病</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-emerald-400 to-emerald-500 flex items-center justify-center text-white text-xs font-medium" style="width: 42%">42%</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">失眠症</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-hospital-400 to-hospital-500 flex items-center justify-center text-white text-xs font-medium" style="width: 38%">38%</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">颈腰椎</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-hospital-500 to-hospital-600 flex items-center justify-center text-white text-xs font-medium" style="width: 35%">35%</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">皮肤病</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-cyan-400 to-cyan-500 flex items-center justify-center text-white text-xs font-medium" style="width: 32%">32%</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">妇科病</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-amber-400 to-amber-500 flex items-center justify-center text-white text-xs font-medium" style="width: 28%">28%</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm font-medium w-16">慢性病</span>
+                                <div class="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden flex">
+                                    <div class="heatmap-cell h-full bg-gradient-to-r from-orange-400 to-orange-500 flex items-center justify-center text-white text-xs font-medium" style="width: 25%">25%</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Age Distribution with Disease Analysis -->
+            <div class="glass-card rounded-2xl p-5 mb-6">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-gray-900">患者年龄分布与病种关联</h3>
+                        <p class="text-sm text-gray-500">各年龄段患者占比与主要病种偏好</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-3 gap-6">
+                    <div>
+                        <canvas id="ageChart" height="220"></canvas>
+                    </div>
+                    <div class="col-span-2">
+                        <h4 class="text-sm font-medium text-gray-600 mb-3">各年龄段病种偏好与留存率</h4>
+                        <div class="space-y-3">
+                            <div class="flex items-start gap-4 p-3 bg-gray-50 rounded-xl">
+                                <div class="w-12 text-center">
+                                    <p class="text-lg font-bold text-hospital-600">46-60岁</p>
+                                    <p class="text-xs text-gray-500">占比28.8%</p>
+                                </div>
+                                <div class="flex-1">
+                                    <div class="flex gap-2 mb-2">
+                                        <span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs">脾胃病 32%</span>
+                                        <span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">失眠症 24%</span>
+                                        <span class="px-2 py-1 bg-cyan-100 text-cyan-700 rounded text-xs">颈腰椎 22%</span>
+                                    </div>
+                                    <div class="flex items-center gap-4 text-xs text-gray-600">
+                                        <span>T+1留存：<strong class="text-emerald-600">51.2%</strong></span>
+                                        <span>同比：<strong class="text-emerald-600">+3.8%</strong></span>
+                                        <span>主要医生：张主任、李副主任</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex items-start gap-4 p-3 bg-gray-50 rounded-xl">
+                                <div class="w-12 text-center">
+                                    <p class="text-lg font-bold text-cyan-600">36-45岁</p>
+                                    <p class="text-xs text-gray-500">占比22.5%</p>
+                                </div>
+                                <div class="flex-1">
+                                    <div class="flex gap-2 mb-2">
+                                        <span class="px-2 py-1 bg-cyan-100 text-cyan-700 rounded text-xs">颈腰椎 28%</span>
+                                        <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded text-xs">妇科病 25%</span>
+                                        <span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">失眠症 18%</span>
+                                    </div>
+                                    <div class="flex items-center gap-4 text-xs text-gray-600">
+                                        <span>T+1留存：<strong class="text-hospital-600">45.6%</strong></span>
+                                        <span>同比：<strong class="text-emerald-600">+1.2%</strong></span>
+                                        <span>主要医生：王医师、陈医师</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex items-start gap-4 p-3 bg-gray-50 rounded-xl">
+                                <div class="w-12 text-center">
+                                    <p class="text-lg font-bold text-amber-600">25-35岁</p>
+                                    <p class="text-xs text-gray-500">占比18.2%</p>
+                                </div>
+                                <div class="flex-1">
+                                    <div class="flex gap-2 mb-2">
+                                        <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded text-xs">皮肤病 35%</span>
+                                        <span class="px-2 py-1 bg-orange-100 text-orange-700 rounded text-xs">妇科病 22%</span>
+                                        <span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">失眠症 20%</span>
+                                    </div>
+                                    <div class="flex items-center gap-4 text-xs text-gray-600">
+                                        <span>T+1留存：<strong class="text-amber-600">31.2%</strong></span>
+                                        <span>同比：<strong class="text-red-500">-2.5%</strong></span>
+                                        <span>主要医生：刘医师、陈医师</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex items-start gap-4 p-3 bg-gray-50 rounded-xl">
+                                <div class="w-12 text-center">
+                                    <p class="text-lg font-bold text-gray-500">&gt;60岁</p>
+                                    <p class="text-xs text-gray-500">占比22.0%</p>
+                                </div>
+                                <div class="flex-1">
+                                    <div class="flex gap-2 mb-2">
+                                        <span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs">慢性病 38%</span>
+                                        <span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs">脾胃病 28%</span>
+                                        <span class="px-2 py-1 bg-hospital-100 text-hospital-700 rounded text-xs">颈腰椎 18%</span>
+                                    </div>
+                                    <div class="flex items-center gap-4 text-xs text-gray-600">
+                                        <span>T+1留存：<strong class="text-emerald-600">48.5%</strong></span>
+                                        <span>同比：<strong class="text-emerald-600">+2.1%</strong></span>
+                                        <span>主要医生：张主任、李副主任</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Patient Insights -->
+            <div class="glass-card rounded-2xl p-5">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-gray-900">患者洞察总结</h3>
+                        <p class="text-sm text-gray-500">基于患者分层、病种、年龄的交叉分析</p>
+                    </div>
+                    <span class="px-2 py-1 bg-gradient-to-r from-hospital-500 to-cyan-500 text-white text-xs rounded-full">AI</span>
+                </div>
+                <div class="grid grid-cols-3 gap-4">
+                    <div class="insight-tag p-4 bg-gradient-to-r from-hospital-50 to-hospital-100 border border-hospital-200 rounded-xl">
+                        <div class="flex items-start gap-2">
+                            <i class="fas fa-user-friends text-hospital-600 mt-0.5"></i>
+                            <div>
+                                <p class="text-sm font-medium text-hospital-800">高价值患者增长显著</p>
+                                <p class="text-xs text-hospital-600 mt-1">高价值患者同比+2.8%，主要集中在脾胃病和失眠症，是张主任和李副主任的主要患者群体，建议持续维护。</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="insight-tag p-4 bg-gradient-to-r from-amber-50 to-amber-100 border border-amber-200 rounded-xl">
+                        <div class="flex items-start gap-2">
+                            <i class="fas fa-exclamation-circle text-amber-600 mt-0.5"></i>
+                            <div>
+                                <p class="text-sm font-medium text-amber-800">25-35岁患者流失风险高</p>
+                                <p class="text-xs text-amber-600 mt-1">该年龄段T+1留存仅31.2%，同比-2.5%，主要病种为皮肤病和妇科病，对年轻医生信任度低，建议加强品牌建设。</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="insight-tag p-4 bg-gradient-to-r from-cyan-50 to-cyan-100 border border-cyan-200 rounded-xl">
+                        <div class="flex items-start gap-2">
+                            <i class="fas fa-disease text-cyan-600 mt-0.5"></i>
+                            <div>
+                                <p class="text-sm font-medium text-cyan-800">脾胃病为高留存核心病种</p>
+                                <p class="text-xs text-cyan-600 mt-1">脾胃病T+1留存52%、T+6留存42%，均为各病种最高，且高价值患者占比35%，是科室核心优势病种。</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Actions Tab -->
+        <div id="actions-tab" class="tab-content hidden">
+            <div class="glass-card rounded-2xl p-6">
+                <div class="flex items-center justify-between mb-6">
+                    <div>
+                        <h3 class="text-lg font-bold text-gray-900">患者留存率提升行动建议</h3>
+                        <p class="text-sm text-gray-500">基于数据分析的综合改进方案</p>
+                    </div>
+                    <span class="px-3 py-1 bg-gradient-to-r from-hospital-500 to-emerald-500 text-white text-sm rounded-full">
+                        <i class="fas fa-magic mr-1"></i>AI 生成
+                    </span>
+                </div>
+
+                <div class="space-y-6">
+                    <!-- Immediate Actions -->
+                    <div class="p-4 border-l-4 border-emerald-500 bg-emerald-50 rounded-r-xl">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="px-2 py-1 bg-emerald-500 text-white text-xs rounded font-medium">短期 1-2周</span>
+                            <h4 class="font-bold text-emerald-800">立即执行</h4>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <p class="text-sm font-medium text-emerald-700 mb-2"><i class="fas fa-user-md mr-1"></i>医生层面</p>
+                                <ul class="text-sm text-emerald-600 space-y-1">
+                                    <li>• 组织陈医师、刘医师向张主任学习接诊沟通技巧，重点提升首诊信任建立</li>
+                                    <li>• 调整陈医师排班，恢复每周5天门诊，避免患者流失</li>
+                                </ul>
+                            </div>
+                            <div>
+                                <p class="text-sm font-medium text-emerald-700 mb-2"><i class="fas fa-users mr-1"></i>患者层面</p>
+                                <ul class="text-sm text-emerald-600 space-y-1">
+                                    <li>• 针对25-35岁患者优化微信预约提醒，增加症状自测、健康小贴士内容</li>
+                                    <li>• 对皮肤病患者建立"季节护理提醒"机制，在换季前主动触达</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Medium-term Optimization -->
+                    <div class="p-4 border-l-4 border-hospital-500 bg-hospital-50 rounded-r-xl">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="px-2 py-1 bg-hospital-500 text-white text-xs rounded font-medium">中期 1-3个月</span>
+                            <h4 class="font-bold text-hospital-800">系统优化</h4>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <p class="text-sm font-medium text-hospital-700 mb-2"><i class="fas fa-user-md mr-1"></i>医生层面</p>
+                                <ul class="text-sm text-hospital-600 space-y-1">
+                                    <li>• 推广张主任的"脾胃病专病门诊"模式，鼓励其他医生建立特色专病</li>
+                                    <li>• 设置接诊时长考核：要求医生平均接诊时间≥20分钟，提升服务质量</li>
+                                    <li>• 为刘医师安排导师带教，重点提升年轻患者沟通能力和信任建立</li>
+                                </ul>
+                            </div>
+                            <div>
+                                <p class="text-sm font-medium text-hospital-700 mb-2"><i class="fas fa-users mr-1"></i>患者层面</p>
+                                <ul class="text-sm text-hospital-600 space-y-1">
+                                    <li>• 建立高价值患者VIP通道，提供优先预约、专属客服等服务</li>
+                                    <li>• 针对T+6月后的患者断层，设计"长期健康管理计划"，定期随访</li>
+                                    <li>• 推出"家庭健康卡"，将患者家庭其他成员转化为潜在客户</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Long-term Strategy -->
+                    <div class="p-4 border-l-4 border-cyan-500 bg-cyan-50 rounded-r-xl">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="px-2 py-1 bg-cyan-500 text-white text-xs rounded font-medium">长期 3-6个月</span>
+                            <h4 class="font-bold text-cyan-800">战略规划</h4>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <p class="text-sm font-medium text-cyan-700 mb-2"><i class="fas fa-user-md mr-1"></i>医生层面</p>
+                                <ul class="text-sm text-cyan-600 space-y-1">
+                                    <li>• 建立"医生品牌IP"，鼓励医生在社交媒体进行专业科普，提升知名度</li>
+                                    <li>• 设计分层诊疗体系：高价值患者由主任医师接诊，潜力患者由年轻医生跟进</li>
+                                </ul>
+                            </div>
+                            <div>
+                                <p class="text-sm font-medium text-cyan-700 mb-2"><i class="fas fa-users mr-1"></i>患者层面</p>
+                                <ul class="text-sm text-cyan-600 space-y-1">
+                                    <li>• 打造"脾胃病中医调理"专科品牌，形成差异化竞争优势</li>
+                                    <li>• 建立患者社群运营体系，按病种建立患者交流群，定期直播答疑</li>
+                                    <li>• 开发"中医体质辨识"线上工具，吸引年轻患者群体主动参与</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Key Metrics Target -->
+                    <div class="p-4 bg-gradient-to-r from-hospital-100 to-cyan-100 rounded-xl border border-hospital-200">
+                        <h4 class="font-bold text-gray-900 mb-3"><i class="fas fa-bullseye text-hospital-600 mr-2"></i>关键指标目标（6个月内）</h4>
+                        <div class="grid grid-cols-5 gap-4">
+                            <div class="text-center p-3 bg-white rounded-lg">
+                                <p class="text-2xl font-bold text-hospital-600">45%</p>
+                                <p class="text-xs text-gray-500">T+1月留存率目标</p>
+                                <p class="text-xs text-emerald-600">+2.2%</p>
+                            </div>
+                            <div class="text-center p-3 bg-white rounded-lg">
+                                <p class="text-2xl font-bold text-cyan-600">30%</p>
+                                <p class="text-xs text-gray-500">T+6月留存率目标</p>
+                                <p class="text-xs text-emerald-600">+1.5%</p>
+                            </div>
+                            <div class="text-center p-3 bg-white rounded-lg">
+                                <p class="text-2xl font-bold text-emerald-600">22%</p>
+                                <p class="text-xs text-gray-500">高价值患者占比</p>
+                                <p class="text-xs text-emerald-600">+3.5%</p>
+                            </div>
+                            <div class="text-center p-3 bg-white rounded-lg">
+                                <p class="text-2xl font-bold text-amber-600">38%</p>
+                                <p class="text-xs text-gray-500">25-35岁留存率</p>
+                                <p class="text-xs text-emerald-600">+6.8%</p>
+                            </div>
+                            <div class="text-center p-3 bg-white rounded-lg">
+                                <p class="text-2xl font-bold text-hospital-600">¥1,400</p>
+                                <p class="text-xs text-gray-500">科室平均ARPU</p>
+                                <p class="text-xs text-emerald-600">+8.9%</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // Chart.js Default Config
+        Chart.defaults.font.family = "'Noto Sans SC', sans-serif";
+        Chart.defaults.color = '#64748b';
+
+        // Tab Switching
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.getElementById(tabName + '-tab').classList.remove('hidden');
+            document.querySelectorAll('.nav-item').forEach(el => {
+                el.classList.remove('active');
+                el.classList.remove('text-hospital-700');
+                el.classList.add('text-gray-600');
+            });
+            event.target.closest('.nav-item').classList.add('active');
+            event.target.closest('.nav-item').classList.add('text-hospital-700');
+            event.target.closest('.nav-item').classList.remove('text-gray-600');
+        }
+
+        // Retention Trend Chart (T+1 to T+12)
+        const retentionTrendCtx = document.getElementById('retentionTrendChart').getContext('2d');
+        const trendChart = new Chart(retentionTrendCtx, {
+            type: 'line',
+            data: {
+                labels: ['T+1', 'T+2', 'T+3', 'T+4', 'T+5', 'T+6', 'T+7', 'T+8', 'T+9', 'T+10', 'T+11', 'T+12'],
+                datasets: [
+                    {
+                        label: '2024年',
+                        data: [38.5, 36.2, 34.8, 33.2, 31.5, 28.5, 26.8, 25.2, 23.8, 22.5, 21.2, 20.1],
+                        borderColor: '#6d28d9',
+                        backgroundColor: 'rgba(109, 40, 217, 0.1)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.4
+                    },
+                    {
+                        label: '2025年',
+                        data: [39.8, 37.5, 35.8, 34.5, 32.8, 29.8, 28.2, 26.5, 24.8, 23.5, 22.2, 21.0],
+                        borderColor: '#06b6d4',
+                        backgroundColor: 'rgba(6, 182, 212, 0.1)',
+                        borderWidth: 2,
+                        borderDash: [5, 5],
+                        fill: true,
+                        tension: 0.4
+                    },
+                    {
+                        label: '2026年',
+                        data: [42.8, 40.2, 38.5, 36.8, 35.2, 32.5, 30.8, 28.5, 26.2, 24.8, 23.5, 22.2],
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                        borderWidth: 2,
+                        borderDash: [10, 5],
+                        fill: true,
+                        tension: 0.4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: { position: 'bottom' },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false
+                    }
+                },
+                scales: { y: { beginAtZero: true, max: 50, title: { display: true, text: '留存率(%)' } } },
+                interaction: {
+                    mode: 'nearest',
+                    axis: 'x',
+                    intersect: false
+                }
+            }
+        });
+
+        // Update Trend Chart based on Doctor Selection
+        function updateTrendChart() {
+            const doctor = document.getElementById('doctorSlicer').value;
+            // Update chart data based on doctor selection
+            if (doctor === 'zhang') {
+                trendChart.data.datasets[0].data = [52.5, 50.2, 48.5, 46.8, 45.2, 42.5, 40.8, 38.5, 36.2, 34.8, 33.5, 32.2];
+                trendChart.data.datasets[1].data = [53.8, 51.5, 49.8, 48.5, 46.8, 44.5, 42.8, 41.2, 39.5, 38.2, 36.8, 35.5];
+                trendChart.data.datasets[2].data = [58.2, 55.5, 53.2, 51.5, 49.8, 46.8, 44.5, 42.2, 40.2, 38.5, 36.8, 35.2];
+            } else if (doctor === 'li') {
+                trendChart.data.datasets[0].data = [48.5, 46.2, 44.8, 43.2, 41.5, 38.5, 36.8, 35.2, 33.8, 32.5, 31.2, 30.1];
+                trendChart.data.datasets[1].data = [50.2, 48.5, 46.8, 45.2, 43.5, 40.8, 38.5, 36.8, 35.2, 33.8, 32.5, 31.2];
+                trendChart.data.datasets[2].data = [54.6, 52.2, 50.5, 48.8, 46.5, 44.2, 42.5, 40.2, 38.5, 36.8, 35.2, 33.8];
+            } else {
+                // Default: Department Average
+                trendChart.data.datasets[0].data = [38.5, 36.2, 34.8, 33.2, 31.5, 28.5, 26.8, 25.2, 23.8, 22.5, 21.2, 20.1];
+                trendChart.data.datasets[1].data = [39.8, 37.5, 35.8, 34.5, 32.8, 29.8, 28.2, 26.5, 24.8, 23.5, 22.2, 21.0];
+                trendChart.data.datasets[2].data = [42.8, 40.2, 38.5, 36.8, 35.2, 32.5, 30.8, 28.5, 26.2, 24.8, 23.5, 22.2];
+            }
+            trendChart.update();
+        }
+
+        // Doctor Radar Chart
+        const doctorRadarCtx = document.getElementById('doctorRadarChart').getContext('2d');
+        new Chart(doctorRadarCtx, {
+            type: 'radar',
+            data: {
+                labels: ['门诊量', 'T+1留存率', 'T+6留存率', '接诊效率', '老患者占比', 'ARPU'],
+                datasets: [
+                    {
+                        label: '张主任',
+                        data: [95, 98, 95, 95, 92, 98],
+                        borderColor: '#6d28d9',
+                        backgroundColor: 'rgba(109, 40, 217, 0.2)',
+                        pointBackgroundColor: '#6d28d9'
+                    },
+                    {
+                        label: '李副主任',
+                        data: [75, 92, 88, 90, 85, 85],
+                        borderColor: '#06b6d4',
+                        backgroundColor: 'rgba(6, 182, 212, 0.2)',
+                        pointBackgroundColor: '#06b6d4'
+                    },
+                    {
+                        label: '王医师',
+                        data: [85, 82, 78, 70, 75, 75],
+                        borderColor: '#f59e0b',
+                        backgroundColor: 'rgba(245, 158, 11, 0.2)',
+                        pointBackgroundColor: '#f59e0b'
+                    },
+                    {
+                        label: '陈医师',
+                        data: [68, 65, 58, 62, 65, 62],
+                        borderColor: '#ef4444',
+                        backgroundColor: 'rgba(239, 68, 68, 0.2)',
+                        pointBackgroundColor: '#ef4444'
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: { display: false }
+                },
+                scales: {
+                    r: {
+                        beginAtZero: true,
+                        max: 100,
+                        ticks: { stepSize: 20 }
+                    }
+                }
+            }
+        });
+
+        function updateRadarChart() {
+            // Placeholder for radar chart update logic based on doctor type selection
+        }
+
+        // Age Distribution Chart
+        const ageCtx = document.getElementById('ageChart').getContext('2d');
+        new Chart(ageCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['<25岁', '25-35岁', '36-45岁', '46-60岁', '>60岁'],
+                datasets: [{
+                    data: [8.5, 18.2, 22.5, 28.8, 22.0],
+                    backgroundColor: ['#c4b5fd', '#fbbf24', '#06b6d4', '#6d28d9', '#64748b'],
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                cutout: '55%',
+                plugins: {
+                    legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } }
+                }
+            }
+        });
+    </script>
+</body>
+</html>
